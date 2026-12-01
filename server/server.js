@@ -1,19 +1,33 @@
-const pushRoutes = require("./routes/pushRoutes");
+
 const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
+
+dotenv.config();
+
 const connectDB = require("./config/db");
+
 const {
   notFound,
   errorHandler,
 } = require("./middleware/errorMiddleware");
-dotenv.config();
+
+const pushRoutes = require("./routes/pushRoutes");
+const startDeadlineReminder = require("./jobs/deadlineReminder");
 
 const app = express();
 
-app.use(cors());
+// Middleware
+app.use(cors({
+  origin: "https://task-flow-three-azure.vercel.app",
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  credentials: true,
+}));
+
 app.use(express.json());
 
+// Database connection
 connectDB();
 
 // Home route
@@ -26,17 +40,17 @@ app.use("/api/push", pushRoutes);
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/projects", require("./routes/projectRoutes"));
 app.use("/api/tasks", require("./routes/taskRoutes"));
-// Error handling middleware
+
+// Error handling
 app.use(notFound);
 app.use(errorHandler);
-app.use(cors({
-  origin: "https://task-flow-three-azure.vercel.app",
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-  credentials: true
-}));
+
+// Start server
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+
+  // Start automatic deadline reminders
+  startDeadlineReminder();
 });
