@@ -23,9 +23,12 @@ const TaskForm = ({
 
       setDeadline(
         editingTask.deadline
-          ? new Date(editingTask.deadline)
+          ? new Date(
+              new Date(editingTask.deadline).getTime() -
+              new Date().getTimezoneOffset() * 60000
+            )
               .toISOString()
-              .slice(0, 10)
+              .slice(0, 16)
           : ""
       );
     } else {
@@ -62,11 +65,8 @@ const TaskForm = ({
       return;
     }
 
-    if (
-      deadline &&
-      new Date(deadline + "T23:59:59") < new Date()
-    ) {
-      setError("Deadline cannot be in the past.");
+    if (deadline && new Date(deadline) <= new Date()) {
+      setError("Deadline must be in the future.");
       return;
     }
 
@@ -77,7 +77,9 @@ const TaskForm = ({
       description: description.trim(),
       status,
       priority,
-      deadline: deadline || null,
+      deadline: deadline
+        ? new Date(deadline).toISOString()
+        : null,
       projectId,
     });
 
@@ -132,10 +134,10 @@ const TaskForm = ({
         <option value="High">High</option>
       </select>
 
-      <label>Deadline</label>
+      <label>Deadline (Date & Time)</label>
 
       <input
-        type="date"
+        type="datetime-local"
         value={deadline}
         onChange={(e) => setDeadline(e.target.value)}
       />

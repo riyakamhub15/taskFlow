@@ -1,12 +1,30 @@
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener("push", (event) => {
-  const data = event.data
-    ? event.data.json()
-    : {};
+  let data = {};
+
+  if (event.data) {
+    try {
+      data = event.data.json();
+    } catch (error) {
+      data = {
+        body: event.data.text(),
+      };
+    }
+  }
 
   const options = {
     body: data.body || "You have an upcoming task deadline!",
     icon: "/vite.svg",
     badge: "/vite.svg",
+    requireInteraction: true,
     data: {
       url: data.url || "/dashboard",
     },

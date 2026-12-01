@@ -8,7 +8,6 @@ const ReminderLog = require("../models/ReminderLog");
 const { sendDeadlineEmail } = require("../services/emailService");
 const { sendPushNotification } = require("../services/pushService");
 
-// Check whether a reminder has already been sent
 const alreadySent = async (taskId, reminderType, channel) => {
   return ReminderLog.exists({
     taskId,
@@ -17,7 +16,6 @@ const alreadySent = async (taskId, reminderType, channel) => {
   });
 };
 
-// Save reminder record
 const saveReminder = async (taskId, userId, reminderType, channel) => {
   try {
     await ReminderLog.create({
@@ -34,50 +32,90 @@ const saveReminder = async (taskId, userId, reminderType, channel) => {
   }
 };
 
-// Send push notification to all registered devices
+// Send push notifications to registered devices
 const sendTaskPush = async (user, task, reminderType) => {
-  for (const subscription of user.pushSubscriptions || []) {
-    const success = await sendPushNotification(subscription, {
-      title: "TaskFlow Deadline Reminder",
-      body: `${task.title} ${
-        reminderType === "overdue"
-          ? "is overdue!"
-          : "has an upcoming deadline."
-      }`,
-      url: "/dashboard",
-    });
+  let sent = false;
+  let subscriptionsRemoved = false;
 
-    if (success === false) {
-      user.pushSubscriptions = user.pushSubscriptions.filter(
-        (item) => item.endpoint !== subscription.endpoint
-      );
+  for (const subscription of [...(user.pushSubscriptions || [])]) {
+    try {
+      const success = await sendPushNotification(subscription, {
+        title: "TaskFlow Deadline Reminder",
+        body:
+          reminderType === "overdue"
+            ? `${task.title} is overdue!`
+            : reminderType === "24_hours"
+            ? `${task.title} is due in 24 hours.`
+            : `${task.title} is due in 1 hour.`,
+        url: "/dashboard",
+      });
 
-      await user.save();
+      if (success) {
+        sent = true;
+      } else {
+        user.pushSubscriptions = user.pushSubscriptions.filter(
+          (item) => item.endpoint !== subscription.endpoint
+        );
+
+        subscriptionsRemoved = true;
+      }
+    } catch (error) {
+      console.error("Push delivery failed:", error.statusCode || "", error.message);
     }
   }
+
+  if (subscriptionsRemoved) {
+    await user.save();
+  }
+
+  return sent;
 };
 
-// Process one reminder type
+// Process push and email independently
 const processReminder = async (task, user, reminderType) => {
   // Push notification
-  if (!(await alreadySent(task._id, reminderType, "push"))) {
-    await sendTaskPush(user, task, reminderType);
-    await saveReminder(task._id, user._id, reminderType, "push");
+  try {
+    if (!(await alreadySent(task._id, reminderType, "push"))) {
+      const sent = await sendTaskPush(user, task, reminderType);
+
+      if (sent) {
+        await saveReminder(
+          task._id,
+          user._id,
+          reminderType,
+          "push"
+        );
+      }
+    }
+  } catch (error) {
+    console.error("Push reminder error:", error.message);
   }
 
   // Email notification
-  if (
-    user.email &&
-    process.env.SMTP_USER &&
-    process.env.SMTP_PASS &&
-    !(await alreadySent(task._id, reminderType, "email"))
-  ) {
-    await sendDeadlineEmail(user.email, task);
-    await saveReminder(task._id, user._id, reminderType, "email");
+  try {
+    if (
+      user.email &&
+      process.env.SMTP_USER &&
+      process.env.SMTP_PASS &&
+      !(await alreadySent(task._id, reminderType, "email"))
+    ) {
+    await sendDeadlineEmail(user.email, task, reminderType);
+
+      await saveReminder(
+        task._id,
+        user._id,
+        reminderType,
+        "email"
+      );
+
+      console.log(`Email reminder sent: ${task.title}`);
+    }
+  } catch (error) {
+    console.error("Email reminder error:", error.message);
   }
 };
 
-// Check tasks every minute
+// Check all pending tasks
 const checkDeadlines = async () => {
   try {
     const now = new Date();
@@ -95,19 +133,23 @@ const checkDeadlines = async () => {
 
       if (!user) continue;
 
-      // 24-hour reminder: between 24 hours and 24 hours 1 minute
-      if (timeLeft <= 24 * 60 * 60 * 1000 &&
-          timeLeft > 24 * 60 * 60 * 1000 - 60000) {
+      // 24-hour reminder with a 5-minute catch-up window
+      if (
+        timeLeft <= 24 * 60 * 60 * 1000 &&
+        timeLeft > 24 * 60 * 60 * 1000 - 5 * 60 * 1000
+      ) {
         await processReminder(task, user, "24_hours");
       }
 
-      // 1-hour reminder: between 60 minutes and 59 minutes
-      if (timeLeft <= 60 * 60 * 1000 &&
-          timeLeft > 60 * 60 * 1000 - 60000) {
+      // 1-hour reminder with a 5-minute catch-up window
+      if (
+        timeLeft <= 60 * 60 * 1000 &&
+        timeLeft > 60 * 60 * 1000 - 5 * 60 * 1000
+      ) {
         await processReminder(task, user, "1_hour");
       }
 
-      // Overdue reminder: once after the deadline
+      // Overdue reminder only once
       if (timeLeft <= 0) {
         await processReminder(task, user, "overdue");
       }

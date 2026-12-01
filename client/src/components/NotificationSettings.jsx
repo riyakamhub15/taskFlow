@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import API from "../services/api";
 import { toast } from "react-toastify";
 
@@ -23,6 +23,76 @@ function NotificationSettings() {
   const [loading, setLoading] = useState(false);
   const [enabled, setEnabled] = useState(false);
 
+  // Check existing subscription when component loads
+  useEffect(() => {
+    const checkSubscription = async () => {
+      try {
+        if (
+          !("serviceWorker" in navigator) ||
+          !("PushManager" in window) ||
+          !("Notification" in window)
+        ) {
+          return;
+        }
+
+        if (Notification.permission !== "granted") {
+          return;
+        }
+
+        const registration =
+          await navigator.serviceWorker.register(
+            "/service-worker.js"
+          );
+
+        await navigator.serviceWorker.ready;
+
+        const keyResponse = await API.get("/push/public-key");
+        const publicKey = keyResponse.data.publicKey;
+
+        if (!publicKey) return;
+
+        let subscription =
+          await registration.pushManager.getSubscription();
+
+        if (subscription) {
+          const existingKey =
+            subscription.options.applicationServerKey;
+
+          const expectedKey =
+            urlBase64ToUint8Array(publicKey);
+
+          // Check whether subscription uses the current VAPID key
+          if (
+            existingKey &&
+            !expectedKey.every(
+              (byte, index) => byte === new Uint8Array(existingKey)[index]
+            )
+          ) {
+            await subscription.unsubscribe();
+            subscription = null;
+          }
+        }
+
+        if (subscription) {
+          // Synchronize existing subscription with backend
+          await API.post(
+            "/push/subscribe",
+            subscription.toJSON()
+          );
+
+          setEnabled(true);
+        }
+      } catch (error) {
+        console.error(
+          "Subscription check error:",
+          error
+        );
+      }
+    };
+
+    checkSubscription();
+  }, []);
+
   const enableNotifications = async () => {
     try {
       setLoading(true);
@@ -32,20 +102,29 @@ function NotificationSettings() {
         !("PushManager" in window) ||
         !("Notification" in window)
       ) {
-        toast.error("Browser notifications are not supported.");
+        toast.error(
+          "Browser notifications are not supported."
+        );
         return;
       }
 
-      const permission = await Notification.requestPermission();
+      let permission = Notification.permission;
+
+      if (permission !== "granted") {
+        permission = await Notification.requestPermission();
+      }
 
       if (permission !== "granted") {
         toast.error("Please allow browser notifications.");
         return;
       }
 
-      const registration = await navigator.serviceWorker.register(
-        "/service-worker.js"
-      );
+      const registration =
+        await navigator.serviceWorker.register(
+          "/service-worker.js"
+        );
+
+      await navigator.serviceWorker.ready;
 
       const keyResponse = await API.get("/push/public-key");
       const publicKey = keyResponse.data.publicKey;
@@ -71,6 +150,7 @@ function NotificationSettings() {
       );
 
       setEnabled(true);
+
       toast.success("Browser notifications enabled!");
     } catch (error) {
       console.error("Notification error:", error);
@@ -99,7 +179,7 @@ function NotificationSettings() {
         disabled={loading || enabled}
       >
         {loading
-          ? "Enabling..."
+          ? "Checking..."
           : enabled
           ? "Notifications Enabled"
           : "Enable Notifications"}

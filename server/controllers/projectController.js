@@ -98,7 +98,7 @@ const updateProject = async (req, res) => {
         ...(description !== undefined && { description }),
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       }
     );

@@ -19,7 +19,10 @@ const app = express();
 
 // Middleware
 app.use(cors({
-  origin: "https://task-flow-three-azure.vercel.app",
+  origin: [
+    "http://localhost:5173",
+    "https://task-flow-three-azure.vercel.app"
+  ],
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
   credentials: true,
