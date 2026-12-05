@@ -1,0 +1,23 @@
+
+name: TaskFlow Deadline Reminders
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+
+  workflow_dispatch:
+
+jobs:
+  check-deadlines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Trigger deadline reminder check
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "x-cron-secret: ${CRON_SECRET}" \
+            https://taskflow-backend-zbzm.onrender.com/api/reminders/check
