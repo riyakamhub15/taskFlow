@@ -13,8 +13,11 @@ const {
 } = require("./middleware/errorMiddleware");
 
 const pushRoutes = require("./routes/pushRoutes");
-const startDeadlineReminder = require("./jobs/deadlineReminder");
-
+const reminderRoutes = require("./routes/reminderRoutes");
+const {
+  startDeadlineReminder,
+  checkDeadlines,
+} = require("./jobs/deadlineReminder");
 const app = express();
 
 // Middleware
@@ -40,6 +43,7 @@ app.get("/", (req, res) => {
 
 // API routes
 app.use("/api/push", pushRoutes);
+app.use("/api/reminders", reminderRoutes);
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/projects", require("./routes/projectRoutes"));
 app.use("/api/tasks", require("./routes/taskRoutes"));

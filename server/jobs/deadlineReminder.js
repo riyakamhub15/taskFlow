@@ -166,4 +166,7 @@ const startDeadlineReminder = () => {
   console.log("TaskFlow deadline reminder scheduler started.");
 };
 
-module.exports = startDeadlineReminder;
+module.exports = {
+  startDeadlineReminder,
+  checkDeadlines,
+};
